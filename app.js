@@ -5,6 +5,7 @@ const FILTER_KEY = "zadachnik.filter.v1";
 
 const form = document.getElementById("task-form");
 const input = document.getElementById("task-input");
+const addBtn = document.getElementById("add-task");
 const searchInput = document.getElementById("search-input");
 const listEl = document.getElementById("task-list");
 const emptyEl = document.getElementById("empty");
@@ -13,19 +14,31 @@ const errorEl = document.getElementById("error");
 const clearBtn = document.getElementById("clear-done");
 const filterButtons = document.querySelectorAll("[data-filter]");
 
-let tasks = load();
+const { tasks: initialTasks, error: storageError = "" } = load();
+let tasks = initialTasks;
 let currentFilter = loadFilter();
 
 function load() {
+  const error = "Не удалось прочитать все сохранённые задачи. Список доступен только для просмотра.";
   try {
-    const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    return Array.isArray(data) ? data : [];
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return { tasks: [] };
+
+    const data = JSON.parse(raw);
+    if (!Array.isArray(data)) return { tasks: [], error };
+
+    const readableTasks = data.filter(task =>
+      typeof task?.id === "string" && typeof task.text === "string" && typeof task.done === "boolean");
+    return readableTasks.length === data.length
+      ? { tasks: readableTasks }
+      : { tasks: readableTasks, error };
   } catch {
-    return [];
+    return { tasks: [], error };
   }
 }
 
 function save(nextTasks) {
+  if (storageError) return false;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(nextTasks));
   } catch {
@@ -72,10 +85,12 @@ function render() {
     box.type = "checkbox";
     box.id = "t-" + task.id;
     box.checked = task.done;
+    box.disabled = Boolean(storageError);
     box.addEventListener("change", () => {
       const hadFocus = document.activeElement === box;
       if (!toggle(task.id)) {
         box.checked = task.done;
+    box.disabled = Boolean(storageError);
         return;
       }
       if (hadFocus) {
@@ -90,6 +105,7 @@ function render() {
 
     const del = document.createElement("button");
     del.type = "button";
+    del.disabled = Boolean(storageError);
     del.className = "del";
     del.textContent = "×";
     del.setAttribute("aria-label", "Удалить задачу: " + task.text);
@@ -103,9 +119,9 @@ function render() {
   counterEl.textContent = tasks.length ? `Осталось: ${left} из ${tasks.length}` : "";
   emptyEl.textContent = tasks.length
     ? (searchInput.value.trim() ? "По вашему запросу задач не найдено." : "В этом разделе задач пока нет.")
-    : "Список пуст. Введите первую задачу выше.";
+    : (storageError ? "Нет задач, доступных для просмотра." : "Список пуст. Введите первую задачу выше.");
   emptyEl.hidden = visibleTasks.length > 0;
-  clearBtn.hidden = !tasks.some(t => t.done);
+  clearBtn.hidden = Boolean(storageError) || !tasks.some(task => task.done);
 
   for (const button of filterButtons) {
     const selected = button.dataset.filter === currentFilter;
@@ -129,6 +145,7 @@ function remove(id) {
 
 form.addEventListener("submit", e => {
   e.preventDefault();
+  if (storageError) return;
   const text = input.value.trim();
   if (!text) { showError("Введите текст задачи."); return; }
   if (!add(text)) return;
@@ -145,9 +162,14 @@ searchInput.addEventListener("input", render);
 for (const button of filterButtons) {
   button.addEventListener("click", () => {
     currentFilter = button.dataset.filter;
-    saveFilter();
+    if (!storageError) saveFilter();
     render();
   });
 }
 
+if (storageError) {
+  input.disabled = true;
+  addBtn.disabled = true;
+  showError(storageError);
+}
 render();

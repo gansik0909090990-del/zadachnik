@@ -14,7 +14,7 @@ function launch(storage = new Map()) {
     focus() {}
     fire(name) { this.listeners[name]({ preventDefault() {} }); }
   }
-  const elements = Object.fromEntries(['task-form', 'task-input', 'task-list', 'empty', 'counter', 'error', 'clear-done', 'search-input'].map(id => [id, new Element()]));
+  const elements = Object.fromEntries(['task-form', 'task-input', 'add-task', 'task-list', 'empty', 'counter', 'error', 'clear-done', 'search-input'].map(id => [id, new Element()]));
   const filters = ['all', 'active', 'done'].map(filter => Object.assign(new Element(), { dataset: { filter } }));
   const context = vm.createContext({
     document: { getElementById: id => elements[id], querySelectorAll: () => filters, createElement: () => new Element() },
@@ -113,4 +113,38 @@ test('Failed storage writes keep saved tasks and the new task draft intact', () 
   assert.equal(app.elements['task-input'].value, '');
   assert.equal(app.elements.error.hidden, true);
   assert.deepEqual(launch(storage).titles(), ['Активная задача', 'Выполненная задача', 'Черновик']);
+});
+
+test('Unreadable or damaged stored tasks remain untouched and readable tasks stay visible', () => {
+  const key = 'zadachnik.tasks.v1';
+  const damaged = JSON.stringify([
+    { id: 'good', text: 'Сохранённая задача', done: true },
+    { id: 'bad', done: false },
+    null,
+  ]);
+  const storage = new Map([[key, damaged]]);
+  const app = launch(storage);
+  assert.deepEqual(app.titles(), ['Сохранённая задача']);
+  assert.match(app.elements.error.textContent, /только для просмотра/);
+  assert.equal(app.elements['task-input'].disabled, true);
+  assert.equal(app.elements['add-task'].disabled, true);
+  assert.equal(app.elements['clear-done'].hidden, true);
+
+  const row = app.elements['task-list'].children[0];
+  assert.equal(row.children[0].disabled, true);
+  assert.equal(row.children[2].disabled, true);
+  app.add('Новая задача');
+  row.children[2].fire('click');
+  app.elements['clear-done'].fire('click');
+  app.filters[2].fire('click');
+  app.search('СОХРАНЁННАЯ');
+  assert.deepEqual(app.titles(), ['Сохранённая задача']);
+  assert.equal(storage.get(key), damaged);
+
+  const malformed = new Map([[key, '{broken']]);
+  const broken = launch(malformed);
+  assert.deepEqual(broken.titles(), []);
+  assert.match(broken.elements.error.textContent, /только для просмотра/);
+  broken.add('Новая задача');
+  assert.equal(malformed.get(key), '{broken');
 });
