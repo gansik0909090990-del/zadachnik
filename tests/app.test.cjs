@@ -77,3 +77,40 @@ test('Search supports Cyrillic, phrases, status filters and preserves stored dat
   const empty = launch(); empty.search('молоко');
   assert.deepEqual(empty.titles(), []);
 });
+
+test('Failed storage writes keep saved tasks and the new task draft intact', () => {
+  const storage = new Map();
+  let blockWrites = false;
+  storage.set = (key, value) => {
+    if (blockWrites) throw new Error('Storage write denied');
+    return Map.prototype.set.call(storage, key, value);
+  };
+  const app = launch(storage);
+  app.add('Активная задача');
+  app.add('Выполненная задача');
+  app.elements['task-list'].children[1].children[0].fire('change');
+  const before = storage.get('zadachnik.tasks.v1');
+
+  blockWrites = true;
+  app.add('Черновик');
+  assert.equal(app.elements.error.hidden, false);
+  assert.match(app.elements.error.textContent, /Не удалось сохранить/);
+  assert.equal(app.elements['task-input'].value, 'Черновик');
+  assert.deepEqual(app.titles(), ['Активная задача', 'Выполненная задача']);
+
+  const activeRow = app.elements['task-list'].children[0];
+  const checkbox = activeRow.children[0];
+  checkbox.checked = true;
+  checkbox.fire('change');
+  assert.equal(checkbox.checked, false);
+  activeRow.children[2].fire('click');
+  app.elements['clear-done'].fire('click');
+  assert.deepEqual(app.titles(), ['Активная задача', 'Выполненная задача']);
+  assert.equal(storage.get('zadachnik.tasks.v1'), before);
+
+  blockWrites = false;
+  app.elements['task-form'].fire('submit');
+  assert.equal(app.elements['task-input'].value, '');
+  assert.equal(app.elements.error.hidden, true);
+  assert.deepEqual(launch(storage).titles(), ['Активная задача', 'Выполненная задача', 'Черновик']);
+});

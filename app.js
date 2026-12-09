@@ -25,12 +25,17 @@ function load() {
   }
 }
 
-function save() {
+function save(nextTasks) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextTasks));
   } catch {
-    showError("Не удалось сохранить: хранилище браузера недоступно.");
+    showError("Не удалось сохранить изменения. Попробуйте ещё раз.");
+    return false;
   }
+  tasks = nextTasks;
+  showError("");
+  render();
+  return true;
 }
 
 function loadFilter() {
@@ -67,7 +72,17 @@ function render() {
     box.type = "checkbox";
     box.id = "t-" + task.id;
     box.checked = task.done;
-    box.addEventListener("change", () => toggle(task.id));
+    box.addEventListener("change", () => {
+      const hadFocus = document.activeElement === box;
+      if (!toggle(task.id)) {
+        box.checked = task.done;
+        return;
+      }
+      if (hadFocus) {
+        const nextFocus = document.getElementById(box.id) ?? searchInput;
+        nextFocus.focus();
+      }
+    });
 
     const label = document.createElement("label");
     label.htmlFor = box.id;
@@ -100,31 +115,29 @@ function render() {
 }
 
 function add(text) {
-  tasks.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, done: false });
-  save(); render();
+  const task = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, done: false };
+  return save([...tasks, task]);
 }
+
 function toggle(id) {
-  const t = tasks.find(x => x.id === id);
-  if (t) { t.done = !t.done; save(); render(); }
+  return save(tasks.map(task => task.id === id ? { ...task, done: !task.done } : task));
 }
+
 function remove(id) {
-  tasks = tasks.filter(x => x.id !== id);
-  save(); render();
+  save(tasks.filter(task => task.id !== id));
 }
 
 form.addEventListener("submit", e => {
   e.preventDefault();
   const text = input.value.trim();
   if (!text) { showError("Введите текст задачи."); return; }
-  showError("");
-  add(text);
+  if (!add(text)) return;
   input.value = "";
   input.focus();
 });
 
 clearBtn.addEventListener("click", () => {
-  tasks = tasks.filter(t => !t.done);
-  save(); render();
+  save(tasks.filter(task => !task.done));
 });
 
 searchInput.addEventListener("input", render);
